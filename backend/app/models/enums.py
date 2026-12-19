@@ -32,3 +32,9 @@ class SenderType(str, Enum):
     CUSTOMER = "customer"
     AGENT = "agent"
     AI = "AI"
+
+
+class TicketResponseDraftStatus(str, Enum):
+    PENDING_APPROVAL = "pending_approval"
+    APPROVED = "approved"
+    REJECTED = "rejected"

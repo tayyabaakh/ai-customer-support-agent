@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from sqlalchemy import String
+from sqlalchemy import Index, String, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, TimestampMixin
@@ -20,3 +20,10 @@ class Customer(TimestampMixin, Base):
     phone: Mapped[str | None] = mapped_column(String(50), nullable=True)
 
     tickets: Mapped[list[Ticket]] = relationship(back_populates="customer")
+
+
+Index(
+    "uq_customers_email_normalized",
+    func.lower(Customer.email),
+    unique=True,
+)

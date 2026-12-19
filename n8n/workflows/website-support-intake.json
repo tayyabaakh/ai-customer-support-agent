@@ -1,0 +1,1696 @@
+{
+  "name": "Website Support Intake",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "website-support-intake",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "53a56396-1791-4f4d-a9a7-1593db0cfa01",
+      "name": "Website support submission",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "c0f47775-1db2-4c90-9a15-f61a62d5916a"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const raw = $json.body ?? $json;\nconst backendBaseUrl = 'https://REPLACE_WITH_DEPLOYED_HTTPS_API_HOST';\nconst allowed = new Set(['submission_id', 'full_name', 'email', 'phone', 'subject', 'description']);\nconst errors = [];\nif (!raw || typeof raw !== 'object' || Array.isArray(raw)) {\n  errors.push('body');\n} else {\n  if (Object.keys(raw).some((key) => !allowed.has(key))) errors.push('fields');\n  if (typeof raw.submission_id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(raw.submission_id.trim())) errors.push('submission_id');\n  if (typeof raw.full_name !== 'string' || raw.full_name.trim().length < 1 || raw.full_name.trim().length > 255) errors.push('full_name');\n  if (typeof raw.email !== 'string' || raw.email.trim().length > 320 || !/^[^\\s@]+@(?:[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?\\.)+[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?$/i.test(raw.email.trim())) errors.push('email');\n  if (raw.phone !== undefined && raw.phone !== null && (typeof raw.phone !== 'string' || raw.phone.trim().length > 50)) errors.push('phone');\n  if (typeof raw.subject !== 'string' || raw.subject.trim().length < 1 || raw.subject.trim().length > 500) errors.push('subject');\n  if (typeof raw.description !== 'string' || raw.description.trim().length < 1 || raw.description.trim().length > 10000) errors.push('description');\n}\nif (errors.length) return { json: { valid: false } };\nconst submissionId = raw.submission_id.trim().toLowerCase();\nconst compactId = submissionId.replace(/-/g, '').toUpperCase();\nreturn {\n  json: {\n    valid: true,\n    backend_base_url: backendBaseUrl,\n    submission_id: submissionId,\n    ticket_number: `WEB-${compactId}`,\n    customer: {\n      full_name: raw.full_name.trim(),\n      email: raw.email.trim().toLowerCase(),\n      phone: typeof raw.phone === 'string' && raw.phone.trim() ? raw.phone.trim() : null\n    },\n    subject: raw.subject.trim(),\n    description: raw.description.trim(),\n    idempotency: {\n      ticket: `website:${submissionId}:ticket-create`,\n      classification: `website:${submissionId}:classify`,\n      draft: `website:${submissionId}:draft`\n    }\n  }\n};"
+      },
+      "id": "f5cfdf42-8c26-47d7-b5d8-189dc12cb574",
+      "name": "Validate submission",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "ba8841e1-9c2c-4c72-8801-edf368627dc0",
+      "name": "Input valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { error: 'Invalid website support submission.' } }}",
+        "options": {
+          "responseCode": 400
+        }
+      },
+      "id": "0ff276af-2715-442c-bdda-da0e0e6ae3a3",
+      "name": "Respond invalid input",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        660,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.backend_base_url + '/api/v1/customers/resolve' }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { full_name: $json.customer.full_name, email: $json.customer.email, phone: $json.customer.phone } }}",
+        "options": {
+          "timeout": 15000,
+          "response": {
+            "response": {
+              "responseFormat": "json",
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "ae898a0f-73d2-479a-b031-6e8cd3b3d4d7",
+      "name": "Resolve customer",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        680,
+        -80
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 1000,
+      "onError": "continueErrorOutput",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_N8N_HEADER_AUTH_CREDENTIAL_ID",
+          "name": "Website Support API Header Auth"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const status = Number($json.statusCode || 0);\nconst body = $json.body;\nconst ok = status >= 200 && status < 300 && body && Number.isInteger(body.customer_id) && body.customer_id > 0;\nconst safeStatus = status === 409 ? 409 : [400, 401, 403, 422].includes(status) ? status : status >= 500 || status === 429 || status === 0 ? 503 : 502;\nconst safeMessage = status === 409 ? 'Submission conflicts with an earlier request.' : status === 401 || status === 403 ? 'The integration request is not authorized.' : status >= 500 || status === 429 || status === 0 ? 'Support intake is temporarily unavailable. Retry with the same submission_id.' : 'The website support request was rejected.';\nreturn { json: { ok, retryable: !ok && (status === 429 || (status >= 500 && status < 600)), safeStatus, safeMessage, customer_id: ok ? body.customer_id : null } };"
+      },
+      "id": "bd0bfec3-70f3-4ee9-87bc-48e9035774ee",
+      "name": "Check customer response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        900,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "37508cc7-53a6-437c-ab2c-d42648459ec7",
+      "name": "Customer resolved?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1120,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const submission = $('Validate submission').first().json;\nreturn { json: { ...submission, customer_id: $json.customer_id } };"
+      },
+      "id": "8742eae7-6aa3-41b6-9b82-bb6beb4a6f1a",
+      "name": "Prepare ticket",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1340,
+        -180
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.backend_base_url + '/api/v1/tickets' }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Idempotency-Key",
+              "value": "={{ $json.idempotency.ticket }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { ticket_number: $json.ticket_number, customer_id: $json.customer_id, subject: $json.subject, description: $json.description, source: 'website' } }}",
+        "options": {
+          "timeout": 15000,
+          "response": {
+            "response": {
+              "responseFormat": "json",
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "066c7694-bfcc-4731-914f-6a9c2ef9015e",
+      "name": "Create ticket",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1560,
+        -180
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 1000,
+      "onError": "continueErrorOutput",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_N8N_HEADER_AUTH_CREDENTIAL_ID",
+          "name": "Website Support API Header Auth"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const status = Number($json.statusCode || 0);\nconst body = $json.body;\nconst ok = status >= 200 && status < 300 && body && Number.isInteger(body.id) && body.id > 0 && typeof body.ticket_number === 'string';\nconst safeStatus = status === 409 ? 409 : [400, 401, 403, 422].includes(status) ? status : status >= 500 || status === 429 || status === 0 ? 503 : 502;\nconst safeMessage = status === 409 ? 'Submission conflicts with an earlier request.' : status === 401 || status === 403 ? 'The integration request is not authorized.' : status >= 500 || status === 429 || status === 0 ? 'Support intake is temporarily unavailable. Retry with the same submission_id.' : 'The website support request was rejected.';\nreturn { json: { ok, retryable: !ok && (status === 429 || (status >= 500 && status < 600)), safeStatus, safeMessage, ticket: ok ? { id: body.id, ticket_number: body.ticket_number } : null } };"
+      },
+      "id": "833abce7-7ec0-4c6a-9cce-821a77ec34da",
+      "name": "Check ticket response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1780,
+        -180
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "a19d4514-b050-4396-a385-a18cbdc3b9ab",
+      "name": "Ticket created?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2000,
+        -180
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const base = $('Prepare ticket').first().json;\nreturn { json: { ...base, ticket: $json.ticket } };"
+      },
+      "id": "75f4842e-6079-42d2-baa5-9645d64e1e11",
+      "name": "Prepare classification",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2220,
+        -280
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.backend_base_url + '/api/v1/tickets/' + $json.ticket.id + '/classify' }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Idempotency-Key",
+              "value": "={{ $json.idempotency.classification }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000,
+          "response": {
+            "response": {
+              "responseFormat": "json",
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "f29d3733-00ec-497e-a8da-20a96dca04ca",
+      "name": "Classify ticket",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2440,
+        -280
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 1000,
+      "onError": "continueErrorOutput",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_N8N_HEADER_AUTH_CREDENTIAL_ID",
+          "name": "Website Support API Header Auth"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const status = Number($json.statusCode || 0);\nconst body = $json.body;\nconst ok = status >= 200 && status < 300 && body && Number.isInteger(body.id) && Number.isInteger(body.ticket_id);\nconst safeStatus = status === 409 ? 409 : [400, 401, 403, 422].includes(status) ? status : status >= 500 || status === 429 || status === 0 ? 503 : 502;\nconst safeMessage = status === 409 ? 'Submission conflicts with an earlier request.' : status === 401 || status === 403 ? 'The integration request is not authorized.' : status >= 500 || status === 429 || status === 0 ? 'Support intake is temporarily unavailable. Retry with the same submission_id.' : 'The website support request was rejected.';\nreturn { json: { ok, retryable: !ok && (status === 429 || (status >= 500 && status < 600)), safeStatus, safeMessage, classification: ok ? body : null } };"
+      },
+      "id": "9e94e8a9-ec31-41c5-9258-fdb8d9f67423",
+      "name": "Check classification response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2660,
+        -280
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "8130b11b-b042-4b19-a39d-51f2b854de10",
+      "name": "Classified?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2880,
+        -280
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const base = $('Prepare classification').first().json;\nreturn { json: { ...base, classification: $json.classification } };"
+      },
+      "id": "77a8076a-eb58-43a2-a5c6-551b08c8e63e",
+      "name": "Prepare draft generation",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3100,
+        -380
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.backend_base_url + '/api/v1/tickets/' + $json.ticket.id + '/draft-response' }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Idempotency-Key",
+              "value": "={{ $json.idempotency.draft }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 90000,
+          "response": {
+            "response": {
+              "responseFormat": "json",
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "2df181a7-3bb5-454a-a73d-3197fcf180c6",
+      "name": "Generate response draft",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        3320,
+        -380
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 1000,
+      "onError": "continueErrorOutput",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_N8N_HEADER_AUTH_CREDENTIAL_ID",
+          "name": "Website Support API Header Auth"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const status = Number($json.statusCode || 0);\nconst body = $json.body;\nconst ok = status >= 200 && status < 300 && body && Number.isInteger(body.id) && ['pending_approval', 'approved', 'rejected'].includes(body.status);\nconst safeStatus = status === 409 ? 409 : [400, 401, 403, 422].includes(status) ? status : status >= 500 || status === 429 || status === 0 ? 503 : 502;\nconst safeMessage = status === 409 ? 'Submission conflicts with an earlier request.' : status === 401 || status === 403 ? 'The integration request is not authorized.' : status >= 500 || status === 429 || status === 0 ? 'Support intake is temporarily unavailable. Retry with the same submission_id.' : 'The website support request was rejected.';\nreturn { json: { ok, retryable: !ok && (status === 429 || (status >= 500 && status < 600)), safeStatus, safeMessage, draft: ok ? { id: body.id, status: body.status, answerable: body.answerable, sources: body.sources } : null } };"
+      },
+      "id": "e927a6d9-09e1-4546-8cad-e3f7194fdccb",
+      "name": "Check draft response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3540,
+        -380
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "14b5a4db-0ac3-4f53-845a-cbb68aecced7",
+      "name": "Draft generated?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3760,
+        -380
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const base = $('Prepare draft generation').first().json;\nreturn {\n  json: {\n    ticket_id: base.ticket.id,\n    ticket_number: base.ticket.ticket_number,\n    classification: base.classification,\n    draft: $json.draft\n  }\n};"
+      },
+      "id": "9d61bcc9-029f-4efb-8dd1-1b1887a8a2e3",
+      "name": "Build webhook result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3980,
+        -480
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "7ef7cdad-dda4-4fbb-bbfd-e3c37cbf65d3",
+      "name": "Respond success",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        4200,
+        -480
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { error: $json.safeMessage || 'Support intake could not be completed.' } }}",
+        "options": {
+          "responseCode": "={{ $json.safeStatus || 502 }}"
+        }
+      },
+      "id": "4263db3b-0280-4563-99e9-e3dfc5df6ac4",
+      "name": "Respond backend failure",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        3980,
+        -180
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { error: 'Support intake is temporarily unavailable. Retry with the same submission_id.' } }}",
+        "options": {
+          "responseCode": 502
+        }
+      },
+      "id": "36dbce69-a499-4ae3-8ac7-e4273ed35030",
+      "name": "Respond network failure",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        3980,
+        20
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.retryable }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "0cc11233-cf2d-405d-b5be-5c0d47a212f6",
+      "name": "Customer retryable?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1340,
+        20
+      ]
+    },
+    {
+      "parameters": {
+        "resume": "timeInterval",
+        "amount": 1,
+        "unit": "seconds"
+      },
+      "id": "7ff81973-2c39-4657-8abc-611c7b89a85b",
+      "name": "Wait before customer retry",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1560,
+        80
+      ],
+      "webhookId": "39985b08-778e-44dd-87e0-c2d9728c6f31"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Validate submission').first().json.backend_base_url + '/api/v1/customers/resolve' }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { full_name: $('Validate submission').first().json.customer.full_name, email: $('Validate submission').first().json.customer.email, phone: $('Validate submission').first().json.customer.phone } }}",
+        "options": {
+          "timeout": 15000,
+          "response": {
+            "response": {
+              "responseFormat": "json",
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "03b9c9b0-e709-4fb9-84d2-f45431741b10",
+      "name": "Retry customer resolution",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1780,
+        80
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 1000,
+      "onError": "continueErrorOutput",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_N8N_HEADER_AUTH_CREDENTIAL_ID",
+          "name": "Website Support API Header Auth"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const status = Number($json.statusCode || 0);\nconst body = $json.body;\nconst ok = status >= 200 && status < 300 && body && Number.isInteger(body.customer_id) && body.customer_id > 0;\nconst safeStatus = status === 409 ? 409 : [400, 401, 403, 422].includes(status) ? status : status >= 500 || status === 429 || status === 0 ? 503 : 502;\nconst safeMessage = status === 409 ? 'Submission conflicts with an earlier request.' : status === 401 || status === 403 ? 'The integration request is not authorized.' : status >= 500 || status === 429 || status === 0 ? 'Support intake is temporarily unavailable. Retry with the same submission_id.' : 'The website support request was rejected.';\nreturn { json: { ok, safeStatus, safeMessage, customer_id: ok ? body.customer_id : null } };"
+      },
+      "id": "575e968b-5ca6-4367-b290-bb1e70163cf8",
+      "name": "Check customer retry response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2000,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "a15d53b6-6bcb-4d4a-a0dc-d414ad16e756",
+      "name": "Customer retry succeeded?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2220,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.retryable }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "ae82c7ef-e40d-48e1-a526-e5b89f06de0e",
+      "name": "Ticket retryable?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2220,
+        20
+      ]
+    },
+    {
+      "parameters": {
+        "resume": "timeInterval",
+        "amount": 1,
+        "unit": "seconds"
+      },
+      "id": "015c3d6c-32a8-4269-a6c5-ec9f746935b7",
+      "name": "Wait before ticket retry",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        2440,
+        140
+      ],
+      "webhookId": "6fe2bf56-3a4b-4533-9c2f-63679e039b2d"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Prepare ticket').first().json.backend_base_url + '/api/v1/tickets' }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Idempotency-Key",
+              "value": "={{ $('Prepare ticket').first().json.idempotency.ticket }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { ticket_number: $('Prepare ticket').first().json.ticket_number, customer_id: $('Prepare ticket').first().json.customer_id, subject: $('Prepare ticket').first().json.subject, description: $('Prepare ticket').first().json.description, source: 'website' } }}",
+        "options": {
+          "timeout": 15000,
+          "response": {
+            "response": {
+              "responseFormat": "json",
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "ec4c94fe-4bdb-40fd-8ae3-2978646b0146",
+      "name": "Retry ticket creation",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2660,
+        140
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 1000,
+      "onError": "continueErrorOutput",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_N8N_HEADER_AUTH_CREDENTIAL_ID",
+          "name": "Website Support API Header Auth"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const status = Number($json.statusCode || 0);\nconst body = $json.body;\nconst ok = status >= 200 && status < 300 && body && Number.isInteger(body.id) && body.id > 0 && typeof body.ticket_number === 'string';\nconst safeStatus = status === 409 ? 409 : [400, 401, 403, 422].includes(status) ? status : status >= 500 || status === 429 || status === 0 ? 503 : 502;\nconst safeMessage = status === 409 ? 'Submission conflicts with an earlier request.' : status === 401 || status === 403 ? 'The integration request is not authorized.' : status >= 500 || status === 429 || status === 0 ? 'Support intake is temporarily unavailable. Retry with the same submission_id.' : 'The website support request was rejected.';\nreturn { json: { ok, safeStatus, safeMessage, ticket: ok ? { id: body.id, ticket_number: body.ticket_number } : null } };"
+      },
+      "id": "90f32ce8-6917-47a5-b80e-7adf7d88e0b0",
+      "name": "Check ticket retry response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2880,
+        140
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "518c46e1-c8e0-4fa9-8a11-67bdd78dec17",
+      "name": "Ticket retry succeeded?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3100,
+        140
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.retryable }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "00d253eb-d460-48f0-acbf-c4571167963d",
+      "name": "Classification retryable?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3100,
+        20
+      ]
+    },
+    {
+      "parameters": {
+        "resume": "timeInterval",
+        "amount": 1,
+        "unit": "seconds"
+      },
+      "id": "90e474c4-884c-40ee-bfe5-e37cccd1320d",
+      "name": "Wait before classification retry",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        3320,
+        200
+      ],
+      "webhookId": "580d160c-4c61-4565-86aa-74149c1cc3cc"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Prepare classification').first().json.backend_base_url + '/api/v1/tickets/' + $('Prepare classification').first().json.ticket.id + '/classify' }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Idempotency-Key",
+              "value": "={{ $('Prepare classification').first().json.idempotency.classification }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000,
+          "response": {
+            "response": {
+              "responseFormat": "json",
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "e1935907-84af-4874-8d16-64b7eb8c9cbc",
+      "name": "Retry ticket classification",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        3540,
+        200
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 1000,
+      "onError": "continueErrorOutput",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_N8N_HEADER_AUTH_CREDENTIAL_ID",
+          "name": "Website Support API Header Auth"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const status = Number($json.statusCode || 0);\nconst body = $json.body;\nconst ok = status >= 200 && status < 300 && body && Number.isInteger(body.id) && Number.isInteger(body.ticket_id);\nconst safeStatus = status === 409 ? 409 : [400, 401, 403, 422].includes(status) ? status : status >= 500 || status === 429 || status === 0 ? 503 : 502;\nconst safeMessage = status === 409 ? 'Submission conflicts with an earlier request.' : status === 401 || status === 403 ? 'The integration request is not authorized.' : status >= 500 || status === 429 || status === 0 ? 'Support intake is temporarily unavailable. Retry with the same submission_id.' : 'The website support request was rejected.';\nreturn { json: { ok, safeStatus, safeMessage, classification: ok ? body : null } };"
+      },
+      "id": "a03fed4e-2adf-4076-ab45-4ddcf9f51f51",
+      "name": "Check classification retry response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3760,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "f46d6dc4-7123-45fa-80fa-8f8c459c54bf",
+      "name": "Classification retry succeeded?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3980,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.retryable }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "07c570b9-0151-4117-b1df-e883317c5bbf",
+      "name": "Draft retryable?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3980,
+        20
+      ]
+    },
+    {
+      "parameters": {
+        "resume": "timeInterval",
+        "amount": 1,
+        "unit": "seconds"
+      },
+      "id": "99abac27-ab98-4a05-8e53-8d580cb5694c",
+      "name": "Wait before draft retry",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        4200,
+        260
+      ],
+      "webhookId": "bef4a26a-0499-4540-9c77-b00de84f8de8"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Prepare draft generation').first().json.backend_base_url + '/api/v1/tickets/' + $('Prepare draft generation').first().json.ticket.id + '/draft-response' }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Idempotency-Key",
+              "value": "={{ $('Prepare draft generation').first().json.idempotency.draft }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 90000,
+          "response": {
+            "response": {
+              "responseFormat": "json",
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "ee600ed4-243e-4bd0-9c12-4c13a547064f",
+      "name": "Retry draft generation",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        4420,
+        260
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 1000,
+      "onError": "continueErrorOutput",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_N8N_HEADER_AUTH_CREDENTIAL_ID",
+          "name": "Website Support API Header Auth"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const status = Number($json.statusCode || 0);\nconst body = $json.body;\nconst ok = status >= 200 && status < 300 && body && Number.isInteger(body.id) && ['pending_approval', 'approved', 'rejected'].includes(body.status);\nconst safeStatus = status === 409 ? 409 : [400, 401, 403, 422].includes(status) ? status : status >= 500 || status === 429 || status === 0 ? 503 : 502;\nconst safeMessage = status === 409 ? 'Submission conflicts with an earlier request.' : status === 401 || status === 403 ? 'The integration request is not authorized.' : status >= 500 || status === 429 || status === 0 ? 'Support intake is temporarily unavailable. Retry with the same submission_id.' : 'The website support request was rejected.';\nreturn { json: { ok, safeStatus, safeMessage, draft: ok ? { id: body.id, status: body.status, answerable: body.answerable, sources: body.sources } : null } };"
+      },
+      "id": "2302d6af-0d13-4d43-baad-c0039e23e362",
+      "name": "Check draft retry response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4640,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "39727406-ec44-4228-9d12-20f14814cab7",
+      "name": "Draft retry succeeded?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        4860,
+        260
+      ]
+    }
+  ],
+  "connections": {
+    "Website support submission": {
+      "main": [
+        [
+          {
+            "node": "Validate submission",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate submission": {
+      "main": [
+        [
+          {
+            "node": "Input valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Input valid?": {
+      "main": [
+        [
+          {
+            "node": "Resolve customer",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond invalid input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resolve customer": {
+      "main": [
+        [
+          {
+            "node": "Check customer response",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond network failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check customer response": {
+      "main": [
+        [
+          {
+            "node": "Customer resolved?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Customer resolved?": {
+      "main": [
+        [
+          {
+            "node": "Prepare ticket",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Customer retryable?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Customer retryable?": {
+      "main": [
+        [
+          {
+            "node": "Wait before customer retry",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond backend failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait before customer retry": {
+      "main": [
+        [
+          {
+            "node": "Retry customer resolution",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Retry customer resolution": {
+      "main": [
+        [
+          {
+            "node": "Check customer retry response",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond network failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check customer retry response": {
+      "main": [
+        [
+          {
+            "node": "Customer retry succeeded?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Customer retry succeeded?": {
+      "main": [
+        [
+          {
+            "node": "Prepare ticket",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond backend failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare ticket": {
+      "main": [
+        [
+          {
+            "node": "Create ticket",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create ticket": {
+      "main": [
+        [
+          {
+            "node": "Check ticket response",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond network failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check ticket response": {
+      "main": [
+        [
+          {
+            "node": "Ticket created?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ticket created?": {
+      "main": [
+        [
+          {
+            "node": "Prepare classification",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Ticket retryable?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ticket retryable?": {
+      "main": [
+        [
+          {
+            "node": "Wait before ticket retry",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond backend failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait before ticket retry": {
+      "main": [
+        [
+          {
+            "node": "Retry ticket creation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Retry ticket creation": {
+      "main": [
+        [
+          {
+            "node": "Check ticket retry response",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond network failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check ticket retry response": {
+      "main": [
+        [
+          {
+            "node": "Ticket retry succeeded?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ticket retry succeeded?": {
+      "main": [
+        [
+          {
+            "node": "Prepare classification",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond backend failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare classification": {
+      "main": [
+        [
+          {
+            "node": "Classify ticket",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classify ticket": {
+      "main": [
+        [
+          {
+            "node": "Check classification response",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond network failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check classification response": {
+      "main": [
+        [
+          {
+            "node": "Classified?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classified?": {
+      "main": [
+        [
+          {
+            "node": "Prepare draft generation",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Classification retryable?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classification retryable?": {
+      "main": [
+        [
+          {
+            "node": "Wait before classification retry",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond backend failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait before classification retry": {
+      "main": [
+        [
+          {
+            "node": "Retry ticket classification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Retry ticket classification": {
+      "main": [
+        [
+          {
+            "node": "Check classification retry response",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond network failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check classification retry response": {
+      "main": [
+        [
+          {
+            "node": "Classification retry succeeded?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classification retry succeeded?": {
+      "main": [
+        [
+          {
+            "node": "Prepare draft generation",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond backend failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare draft generation": {
+      "main": [
+        [
+          {
+            "node": "Generate response draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate response draft": {
+      "main": [
+        [
+          {
+            "node": "Check draft response",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond network failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check draft response": {
+      "main": [
+        [
+          {
+            "node": "Draft generated?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Draft generated?": {
+      "main": [
+        [
+          {
+            "node": "Build webhook result",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Draft retryable?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Draft retryable?": {
+      "main": [
+        [
+          {
+            "node": "Wait before draft retry",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond backend failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait before draft retry": {
+      "main": [
+        [
+          {
+            "node": "Retry draft generation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Retry draft generation": {
+      "main": [
+        [
+          {
+            "node": "Check draft retry response",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond network failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check draft retry response": {
+      "main": [
+        [
+          {
+            "node": "Draft retry succeeded?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Draft retry succeeded?": {
+      "main": [
+        [
+          {
+            "node": "Build webhook result",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond backend failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build webhook result": {
+      "main": [
+        [
+          {
+            "node": "Respond success",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "none",
+    "saveDataSuccessExecution": "none",
+    "timezone": "UTC"
+  },
+  "versionId": "e980e267-6d10-43d2-8d55-7a73b5ecaa0d",
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}

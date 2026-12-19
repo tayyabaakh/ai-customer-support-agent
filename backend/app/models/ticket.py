@@ -12,6 +12,8 @@ from app.models.enums import TicketPriority, TicketSource, TicketStatus
 if TYPE_CHECKING:
     from app.models.conversation import Conversation
     from app.models.customer import Customer
+    from app.models.ticket_classification import TicketClassification
+    from app.models.ticket_response_draft import TicketResponseDraft
     from app.models.user import User
 
 
@@ -96,6 +98,16 @@ class Ticket(TimestampMixin, Base):
         back_populates="assigned_tickets"
     )
     conversations: Mapped[list[Conversation]] = relationship(
+        back_populates="ticket",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+    classifications: Mapped[list[TicketClassification]] = relationship(
+        back_populates="ticket",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+    response_drafts: Mapped[list[TicketResponseDraft]] = relationship(
         back_populates="ticket",
         cascade="all, delete-orphan",
         passive_deletes=True,
