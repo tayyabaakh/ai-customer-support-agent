@@ -79,7 +79,6 @@ def create_website_ticket(
 
 def ticket_create_payload(customer_id: int) -> dict[str, object]:
     return {
-        "ticket_number": "T-IDEMPOTENCY-CREATE-1",
         "customer_id": customer_id,
         "subject": "Website order question",
         "description": "The customer needs help with an order.",
@@ -174,9 +173,10 @@ def test_ticket_create_replays_same_resource_and_rejects_changed_payload(
         json=payload,
         headers=headers,
     )
+    replay_payload = {**payload, "ticket_number": "IGNORED-LEGACY-VALUE"}
     replay = unauthenticated_client.post(
         "/api/v1/tickets",
-        json=payload,
+        json=replay_payload,
         headers=headers,
     )
     changed_payload = {**payload, "subject": "Changed customer question"}
@@ -212,10 +212,9 @@ def test_different_ticket_keys_create_separate_tickets(
         json=payload,
         headers=headers_for(integration_headers, "submission-2:ticket"),
     )
-    second_payload = {**payload, "ticket_number": "T-IDEMPOTENCY-CREATE-2"}
     second = unauthenticated_client.post(
         "/api/v1/tickets",
-        json=second_payload,
+        json=payload,
         headers=headers_for(integration_headers, "submission-3:ticket"),
     )
 
@@ -230,18 +229,14 @@ def test_failed_ticket_creation_rolls_back_idempotency_record(
     integration_headers: dict[str, str],
 ) -> None:
     customer_id = create_customer(session_factory)
-    create_website_ticket(
-        session_factory,
-        ticket_number="T-IDEMPOTENCY-DUPLICATE",
-    )
     headers = headers_for(integration_headers, "submission-failed:ticket")
     unknown_customer_payload = {
         **ticket_create_payload(customer_id),
         "customer_id": 999999,
     }
-    duplicate_ticket_payload = {
+    invalid_assignee_payload = {
         **ticket_create_payload(customer_id),
-        "ticket_number": "T-IDEMPOTENCY-DUPLICATE",
+        "assigned_user_id": 999999,
     }
 
     missing_customer = unauthenticated_client.post(
@@ -249,14 +244,14 @@ def test_failed_ticket_creation_rolls_back_idempotency_record(
         json=unknown_customer_payload,
         headers=headers,
     )
-    duplicate_ticket = unauthenticated_client.post(
+    invalid_assignee = unauthenticated_client.post(
         "/api/v1/tickets",
-        json=duplicate_ticket_payload,
+        json=invalid_assignee_payload,
         headers=headers,
     )
 
     assert missing_customer.status_code == 404
-    assert duplicate_ticket.status_code == 409
+    assert invalid_assignee.status_code == 404
     with session_factory() as session:
         assert (
             session.scalar(select(func.count()).select_from(IdempotencyRecord))

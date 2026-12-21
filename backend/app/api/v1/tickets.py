@@ -1,5 +1,6 @@
 from datetime import datetime, timezone
 from typing import Annotated
+from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, status
 from sqlalchemy import func, select
@@ -121,13 +122,18 @@ def create_ticket(
             detail="Integration credentials may only create website tickets.",
         )
 
+    ticket_fields = payload.model_dump(exclude={"ticket_number"})
+    idempotency_payload = payload.model_dump(
+        mode="json",
+        exclude={"ticket_number"},
+    )
     idempotency_record, replay = claim_request_idempotency(
         db,
         principal,
         idempotency_key,
         operation="ticket_create",
         resource_scope="website",
-        payload=payload.model_dump(mode="json"),
+        payload=idempotency_payload,
     )
     if replay:
         if (
@@ -164,7 +170,11 @@ def create_ticket(
             db.rollback()
         raise
 
-    ticket = Ticket(**payload.model_dump(), resolved_at=None)
+    ticket = Ticket(
+        ticket_number=f"TKT-{uuid4().hex.upper()}",
+        **ticket_fields,
+        resolved_at=None,
+    )
     db.add(ticket)
     try:
         if idempotency_record is None:

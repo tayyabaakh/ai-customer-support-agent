@@ -1,3 +1,4 @@
+import re
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -19,15 +20,20 @@ def create_customer(session_factory: sessionmaker[Session]) -> int:
         return customer.id
 
 
-def create_ticket_payload(customer_id: int, ticket_number: str) -> dict[str, object]:
-    return {
-        "ticket_number": ticket_number,
+def create_ticket_payload(
+    customer_id: int,
+    ticket_number: str | None = None,
+) -> dict[str, object]:
+    payload: dict[str, object] = {
         "customer_id": customer_id,
         "subject": "Unable to access account",
         "description": "The customer cannot sign in.",
         "priority": "high",
         "source": "website",
     }
+    if ticket_number is not None:
+        payload["ticket_number"] = ticket_number
+    return payload
 
 
 def test_create_and_retrieve_ticket(
@@ -37,12 +43,12 @@ def test_create_and_retrieve_ticket(
     customer_id = create_customer(session_factory)
     response = client.post(
         "/api/v1/tickets",
-        json=create_ticket_payload(customer_id, "T-2001"),
+        json=create_ticket_payload(customer_id),
     )
 
     assert response.status_code == 201
     ticket = response.json()
-    assert ticket["ticket_number"] == "T-2001"
+    assert re.fullmatch(r"TKT-[A-F0-9]{32}", ticket["ticket_number"])
     assert ticket["customer_id"] == customer_id
     assert ticket["status"] == "open"
     assert ticket["priority"] == "high"
@@ -50,7 +56,7 @@ def test_create_and_retrieve_ticket(
     assert "password_hash" not in ticket
     assert "customer" not in ticket
 
-    explicitly_resolved_payload = create_ticket_payload(customer_id, "T-2001-RES")
+    explicitly_resolved_payload = create_ticket_payload(customer_id)
     explicitly_resolved_payload["status"] = "resolved"
     explicitly_resolved = client.post(
         "/api/v1/tickets",
@@ -83,17 +89,21 @@ def test_create_rejects_invalid_input_and_unknown_customer(
     assert missing_customer_response.status_code == 404
 
 
-def test_duplicate_ticket_number_returns_conflict(
+def test_legacy_ticket_number_is_ignored_and_numbers_are_generated(
     client: TestClient,
     session_factory: sessionmaker[Session],
 ) -> None:
     customer_id = create_customer(session_factory)
     payload = create_ticket_payload(customer_id, "T-2004")
 
-    assert client.post("/api/v1/tickets", json=payload).status_code == 201
-    response = client.post("/api/v1/tickets", json=payload)
+    first = client.post("/api/v1/tickets", json=payload)
+    second = client.post("/api/v1/tickets", json=payload)
 
-    assert response.status_code == 409
+    assert first.status_code == 201
+    assert second.status_code == 201
+    assert first.json()["ticket_number"] != "T-2004"
+    assert second.json()["ticket_number"] != "T-2004"
+    assert first.json()["ticket_number"] != second.json()["ticket_number"]
 
 
 def test_patch_updates_permitted_fields_and_can_unassign(
